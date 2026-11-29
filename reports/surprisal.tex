@@ -1,0 +1,208 @@
+% Build from this folder after running the notebook:
+%   for f in sub-03-partial-r sub-03-surprisal-brainmap sub-03-groups sub-03-rerp; do
+%     rsvg-convert -f pdf ../figures/surprisal/$f.svg -o ../figures/surprisal/$f.pdf; done
+%   pdflatex surprisal.tex && pdflatex surprisal.tex
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{caption}
+\usepackage{amsmath}
+\usepackage[hidelinks]{hyperref}
+
+\graphicspath{{../figures/surprisal/}}
+\captionsetup{font=small, labelfont=bf}
+
+\title{Surprisal after word onset in sub-03}
+\author{DeepBrain, Podcast ECoG reproduction}
+\date{23 November 2026}
+
+\begin{document}
+\maketitle
+
+\section{Question}
+
+Goldstein et al.\ (2022, Fig.~5) recorded nine patients listening to the same podcast and found more high-gamma activity about 400\,ms after onset for words GPT-2 predicted incorrectly, a positive correlation between post-onset activity and GPT-2's surprise, and a correlation between pre-onset activity and GPT-2's uncertainty (entropy). Here we ask whether high-gamma activity after word onset in sub-03 grows with GPT-2 XL surprisal. We repeat both of their analyses and add four controls: covariates for word frequency, spoken duration, loudness, and the time to the next word; the surprisal of neighboring words, together with a regression that removes overlapping responses directly; nulls from circular shifts that keep autocorrelation; and frequency- and duration-matched word groups.
+
+\section{Methods}
+
+\paragraph{Word-level variables.}
+All variables come from the GPT-2 XL transcript shipped with the dataset, which holds, for each token, the probability GPT-2 XL gave the actual token (\texttt{true\_prob}) and the entropy of its predictive distribution, both computed with 32 tokens of context (Table~\ref{tab:defs}). Surprisal had a mean of 6.199\,bits and a standard deviation of 5.069\,bits across the 5,130 epoched words, and entropy a mean of 5.356\,bits.
+
+\begin{table}[htbp]
+\centering
+\caption{Word-level variables. Words at the edges of the story with no neighbor get the column mean.}
+\label{tab:defs}
+\small
+\begin{tabular}{lp{0.62\textwidth}}
+\toprule
+Variable & Definition \\
+\midrule
+Surprisal & Sum of $-\log_2$ \texttt{true\_prob} over the word's tokens, in bits, skipping the 6 punctuation-only tokens \\
+Entropy & Entropy of the word's first token, converted from nats to bits \\
+Zipf & Word frequency from wordfreq, as in the predicted-word analysis \\
+Duration & End of the word's last token minus its onset, in s \\
+Loudness & Mean audio envelope (200 to 5000\,Hz band, Hilbert envelope at 512\,Hz) while the word is spoken \\
+Gap to next & Onset of the next word minus onset of this word, in s \\
+Neighbor surprisal & Surprisal of the words at story positions $-1$, $+1$, and $+2$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Covariates.}
+Surprising words were rarer and longer (correlations of $-0.48$ with Zipf frequency and $0.29$ with duration; Table~\ref{tab:corr}), so either property alone could produce an apparent surprise effect. Loudness is included because high gamma in auditory cortex tracks the audio envelope. The median gap between word onsets is 0.23\,s, so the window after word $n$ also contains the onsets of words $n+1$ and $n+2$; the gap to the next word and the neighbor surprisal terms account for those overlapping responses. After regressing out entropy and the seven covariates, 0.66 of the variance in surprisal remained.
+
+\paragraph{Fixed choices.}
+Before seeing any result, we fixed the post-onset window at 0.2 to 0.6\,s (centered on the 400\,ms peak of Goldstein et al.), the pre-onset window at $-1$ to 0\,s (as in the earlier analyses), the electrode set as the 185 electrodes significant for the GPT-2 XL encoding model on all words, and the false discovery rate (FDR) for electrode maps at $q < 0.05$. High gamma was z-scored per electrode over the whole recording, epoched from $-2$ to $+2$\,s around word onset, and resampled to 32\,Hz, as in the encoding analysis.
+
+\paragraph{Partial correlation (analyses 1 and 2).}
+For each electrode and lag, we regressed the covariates $Z$ (with an intercept) out of both the brain data $y$ and the variable of interest $x$ and correlated the residuals:
+\begin{equation}
+r_{xy \cdot Z} = \frac{\tilde{x}^{\top} \tilde{y}}{\lVert \tilde{x} \rVert \, \lVert \tilde{y} \rVert},
+\qquad
+\tilde{x} = \left(I - Z (Z^{\top} Z)^{-1} Z^{\top}\right) x,
+\quad
+\tilde{y} = \left(I - Z (Z^{\top} Z)^{-1} Z^{\top}\right) y .
+\label{eq:partial}
+\end{equation}
+By the Frisch-Waugh-Lovell theorem this equals the partial correlation from the full regression, and the script checks three columns against statsmodels OLS. For surprisal, $Z$ holds entropy and the seven covariates. For entropy, $Z$ holds surprisal and the same covariates.
+
+\paragraph{Circular-shift null.}
+For the null, we circularly shifted the residualized variable $\tilde{x}$ against the residualized brain data $\tilde{y}$ by 1,000 offsets drawn uniformly between 100 words and 100 words short of the story length (seed 1). This is the Freedman-Lane method (Winkler et al., 2014) with circular shifts in place of permutations, so it keeps the autocorrelation of both the brain data and the word sequence. It skips one renormalization per shift. In a check on synthetic data with this design, this approximation differed from exact Freedman-Lane by at most 0.34\% of the statistic.
+
+\paragraph{Predicted and unpredicted words (analysis 3).}
+We matched predicted and unpredicted words on Zipf frequency and duration bins as in the predicted-word analysis, here over the whole story, and averaged z-scored high gamma for each group over 200 matched draws. The null shifted the predicted labels by the same 1,000 offsets, with 20 matched draws per shift.
+
+\paragraph{Overlap-corrected regression (analysis 4).}
+We fit the continuous z-scored signal at 128\,Hz as a sum of overlapping word responses with \texttt{mne.stats.linear\_regression\_raw} (MNE-Python), which implements the regression-based estimation of Smith and Kutas (2015). Each word contributed an impulse at its onset for the average response, and further impulses scaled by entropy, Zipf frequency, duration, loudness, and surprisal residualized against those four and scaled to unit variance. Kernels spanned $-0.5$ to 1.0\,s. Neighbor surprisal is not a covariate here, because each word's own surprisal impulse already models it. At 128\,Hz no two word onsets share a sample, which the function requires. The null refit the model 200 times with the residualized surprisal shifted by the first 200 offsets.
+
+\paragraph{p-values.}
+All p-values are two-sided, $p = (1 + n)/(1 + N)$, where $n$ counts null values whose absolute value is at least the absolute observed value and $N$ is the number of shifts. The floor is $1/1001$ for analyses 1 to 3 and $1/201$ for analysis 4. Window statistics are averaged over the 185 electrodes.
+
+\section{Results}
+
+Table~\ref{tab:corr} shows the correlations among the regressors. Table~\ref{tab:main} summarizes the four analyses.
+
+\begin{table}[htbp]
+\centering
+\caption{Correlations among the word-level regressors over the 5,130 epoched words.}
+\label{tab:corr}
+\small
+\begin{tabular}{lrrrrrrrr}
+\toprule
+ & Surprisal & Entropy & Zipf & Duration & Loudness & Gap & $-1$ & $+1$ \\
+\midrule
+Entropy    &  0.41 &       &       &       &       &       &      &      \\
+Zipf       & $-0.48$ & $-0.27$ &       &       &       &       &      &      \\
+Duration   &  0.29 &  0.16 & $-0.72$ &       &       &       &      &      \\
+Loudness   &  0.12 &  0.09 &  0.00 & $-0.12$ &       &       &      &      \\
+Gap to next &  0.10 &  0.04 & $-0.35$ &  0.53 & $-0.13$ &       &      &      \\
+Surprisal, $-1$ &  0.09 &  0.12 &  0.01 & $-0.04$ &  0.03 & $-0.05$ &      &      \\
+Surprisal, $+1$ &  0.09 &  0.05 & $-0.01$ &  0.12 & $-0.06$ &  0.21 & 0.05 &      \\
+Surprisal, $+2$ &  0.05 &  0.04 & $-0.04$ &  0.09 & $-0.06$ &  0.09 & 0.02 & 0.09 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\caption{The four analyses, averaged over the 185 significant electrodes. All p-values are two-sided.}
+\label{tab:main}
+\small
+\begin{tabular}{llrrr}
+\toprule
+Analysis & Window & Statistic & Sign & p \\
+\midrule
+1. Surprisal partial $r$ & 0.2 to 0.6\,s & $-0.0034$ & negative & 0.029 \\
+2. Entropy partial $r$ & $-1$ to 0\,s & $-0.0002$ & negative & 0.92 \\
+3. Predicted minus unpredicted (z) & 0.2 to 0.6\,s & $0.0018$ & positive & 0.47 \\
+4. Overlap-corrected surprisal (z per SD) & 0.2 to 0.6\,s & $-0.0005$ & negative & 0.57 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Surprisal and entropy.}
+From 0.2 to 0.6\,s, the surprisal partial correlation was $-0.0034$ ($p = 0.029$), outside the circular-shift null, whose central 95\% spanned $-0.0027$ to $0.0032$. The electrode-averaged curve reached its most negative value just before onset ($-0.0102$ at $-0.06$\,s) and its highest value at 1.38\,s ($0.0077$; Figure~\ref{fig:partial}). The entropy partial correlation from $-1$ to 0\,s was $-0.0002$ ($p = 0.92$), inside its null.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.55\textwidth]{sub-03-partial-r.pdf}
+\caption{Partial correlation of high gamma with entropy (top) and surprisal (bottom), averaged over the 185 significant electrodes. The gray band is the 2.5th to 97.5th percentile of the electrode-averaged null at each lag (1,000 circular shifts). Light gray areas mark the fixed windows.}
+\label{fig:partial}
+\end{figure}
+
+\paragraph{Electrodes and regions.}
+Tested one at a time against the same null, 57 of 185 electrodes passed FDR at $q < 0.05$, and 16 of these were positive (Figure~\ref{fig:brainmap}). Negative electrodes clustered in the left inferior frontal gyrus, and positive electrodes lay near the Sylvian fissure. Within the six regions of interest from the encoding analysis, the window partial correlation was positive in early auditory cortex (EAC) and the superior temporal gyrus (STG), and negative in the inferior and middle frontal gyri (IFG, MFG) and the temporal pole (TP; Table~\ref{tab:roi}). These p-values are not corrected across regions.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{sub-03-surprisal-brainmap.pdf}
+\caption{Surprisal partial correlation from 0.2 to 0.6\,s for the 185 significant electrodes. Large markers pass FDR at $q < 0.05$.}
+\label{fig:brainmap}
+\end{figure}
+
+\begin{table}[htbp]
+\centering
+\caption{Surprisal partial correlation from 0.2 to 0.6\,s by region of interest, averaged over the significant electrodes in each region, with uncorrected two-sided p-values from the circular-shift null. SM and TP are PRC and TMP in the paper.}
+\label{tab:roi}
+\small
+\begin{tabular}{lrrr}
+\toprule
+Region & N & Partial $r$ & p \\
+\midrule
+EAC & 23 & $0.0102$ & 0.002 \\
+STG & 25 & $0.0082$ & 0.001 \\
+IFG & 41 & $-0.0198$ & 0.001 \\
+SM  & 9  & $-0.0027$ & 0.150 \\
+MFG & 12 & $-0.0096$ & 0.004 \\
+TP  & 14 & $-0.0079$ & 0.005 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Predicted and unpredicted words.}
+After matching, the groups had mean Zipf frequencies of 6.331 and 6.323 and mean durations of 0.1952\,s and 0.1949\,s. From 0.2 to 0.6\,s, predicted words drew slightly more activity than unpredicted words ($0.0018$\,z, $p = 0.47$), inside the label-shift null (Figure~\ref{fig:groups}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.55\textwidth]{sub-03-groups.pdf}
+\caption{Mean z-scored high gamma for matched predicted (blue) and unpredicted (orange) words over the 185 significant electrodes. Bands span the 2.5th to 97.5th percentile across 200 matched draws. The gray area marks 0.2 to 0.6\,s.}
+\label{fig:groups}
+\end{figure}
+
+\paragraph{Overlap-corrected regression.}
+The average word response with overlap removed rose after onset and peaked at 0.14\,s ($0.014$\,z). The surprisal kernel from 0.2 to 0.6\,s was $-0.0005$\,z per standard deviation of residualized surprisal ($p = 0.57$), inside its null (Figure~\ref{fig:rerp}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.55\textwidth]{sub-03-rerp.pdf}
+\caption{Overlap-corrected regression over the 185 significant electrodes. Top, the average response to a word with overlapping responses removed. Bottom, the change per standard deviation of residualized surprisal, with the 2.5th to 97.5th percentile of 200 circular shifts in gray. The light gray area marks 0.2 to 0.6\,s.}
+\label{fig:rerp}
+\end{figure}
+
+\section{Interpretation}
+
+Analysis 1 was negative and outside its null, the opposite direction to Goldstein et al. We checked the sign convention: surprisal is $-\log_2$ of the probability of the actual word, so it is higher for less expected words, and it correlates negatively with word frequency as expected; a negative partial correlation therefore means less high gamma for more surprising words. The overlap-corrected regression did not support this effect. Its surprisal kernel had the same sign but fell inside its null, so we do not claim a surprisal effect in sub-03. The epoch effect may come from overlapping responses to nearby words that the linear neighbor terms do not fully capture. The surprisal partial correlation was most negative just before onset, when, with a median gap of 0.23\,s between onsets, the response to the preceding word is under way, and the window from 0.2 to 0.6\,s contains the end of that dip.
+
+The electrode average also combines opposite signs. Auditory regions (EAC and STG) showed positive partial correlations, the direction Goldstein et al.\ report, and frontal regions and the temporal pole showed negative ones. These regional values are uncorrected and were not checked with the overlap-corrected regression, so we report them as a description rather than a result.
+
+Analysis 2 fell inside its null, so we found no evidence that pre-onset activity tracks GPT-2's uncertainty about the upcoming word beyond surprisal and the covariates, although Goldstein et al.\ report a pre-onset entropy correlation.
+
+Analysis 3 fell inside its null, so the difference in their Fig.~5a does not survive frequency and duration matching and an autocorrelation-preserving null in this subject. Analyses 1 and 3 disagree. Both have signs that point toward less activity for surprising words, but only analysis 1 crossed its null, and analysis 4 did not confirm it.
+
+\section{Limitations}
+
+\begin{enumerate}
+\item All results come from one subject.
+\item GPT-2 XL scored an almost unpunctuated transcript (5 of 5,136 words carry a comma or period), so its surprisal at sentence starts is likely higher than it would be on punctuated text.
+\item We used GPT-2 XL only. Other language models may assign different surprisal and entropy.
+\item Region labels come from the Destrieux atlas applied to template (MNI) coordinates, not to each patient's own anatomy.
+\item The region p-values are not corrected across the six regions.
+\item With 1,000 shifts, the smallest possible p-value is $1/1001 \approx 0.001$ for analyses 1 to 3, and with 200 shifts it is $1/201 \approx 0.005$ for analysis 4.
+\item The windows were fixed in advance. The surprisal partial correlation was most negative just before onset, outside the fixed post-onset window, and we kept the fixed window as the main result.
+\end{enumerate}
+
+\end{document}
